@@ -744,7 +744,7 @@ fun AddMembersScreen(context: Context, onBack: () -> Unit) {
 fun TemplatesScreen(context: Context, onBack: () -> Unit) {
     val prefs = context.getSharedPreferences("ChatspromoPrefs", Context.MODE_PRIVATE)
     var templateText by remember { mutableStateOf("{Hi|Hello} {name}! Welcome to Dhi Voice.") }
-    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v5", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
+    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v6", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
 
     Scaffold(
         topBar = {
@@ -761,7 +761,7 @@ fun TemplatesScreen(context: Context, onBack: () -> Unit) {
                 onClick = {
                     if (templateText.isNotBlank()) {
                         val updated = (listOf("Tpl :: $templateText") + savedList).distinct()
-                        prefs.edit().putStringSet("templates_v5", updated.toSet()).apply()
+                        prefs.edit().putStringSet("templates_v6", updated.toSet()).apply()
                         savedList = updated
                         Toast.makeText(context, "Saved template!", Toast.LENGTH_SHORT).show()
                     }
@@ -785,6 +785,7 @@ fun TemplatesScreen(context: Context, onBack: () -> Unit) {
 fun ContactsScreen(context: Context, onBack: () -> Unit) {
     val contacts = remember { mutableStateListOf<Pair<String, String>>() }
     var search by remember { mutableStateOf("") }
+    var lastSavedPath by remember { mutableStateOf("") }
 
     val readLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { g ->
         if (g) {
@@ -801,6 +802,8 @@ fun ContactsScreen(context: Context, onBack: () -> Unit) {
         }
     }
 
+    val filtered = contacts.filter { it.first.contains(search, ignoreCase = true) || it.second.contains(search) }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -814,7 +817,38 @@ fun ContactsScreen(context: Context, onBack: () -> Unit) {
             OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search Contact") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = { readLauncher.launch(Manifest.permission.READ_CONTACTS) }, modifier = Modifier.fillMaxWidth()) { Text("Reload Phone Contacts (${contacts.size})") }
 
-            val filtered = contacts.filter { it.first.contains(search, ignoreCase = true) || it.second.contains(search) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (filtered.isNotEmpty()) {
+                            val p = ContactHelper.saveExcelCSVToDownloads(context, "Phone_Contacts", filtered)
+                            if (p != null) {
+                                lastSavedPath = p
+                                Toast.makeText(context, "CSV Saved: $p", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Export CSV") }
+
+                OutlinedButton(
+                    onClick = {
+                        if (filtered.isNotEmpty()) {
+                            val p = ContactHelper.saveVCFToDownloads(context, "Phone_Contacts", filtered)
+                            if (p != null) {
+                                lastSavedPath = p
+                                Toast.makeText(context, "VCF Saved: $p", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Export VCF") }
+            }
+
+            if (lastSavedPath.isNotEmpty()) {
+                Text("Saved: $lastSavedPath", fontSize = 11.sp, color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+            }
+
             LazyColumn {
                 items(filtered) { c ->
                     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {

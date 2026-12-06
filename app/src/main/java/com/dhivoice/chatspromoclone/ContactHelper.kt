@@ -96,7 +96,7 @@ object ContactHelper {
                 ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
                     .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawContactIndex)
                     .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
-                    .withValue(ContactsContract.Data.NUMBER, pair.second)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, pair.second)
                     .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
                     .build()
             )
@@ -175,6 +175,10 @@ object ContactHelper {
             sb.append("\"$cName\",\"$cNum\"\n")
         }
         return writeToDownloads(context, fileName, "text/csv", sb.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    fun saveCSVToDownloads(context: Context, baseName: String, contacts: List<Pair<String, String>>): String? {
+        return saveExcelCSVToDownloads(context, baseName, contacts)
     }
 
     fun saveVCFToDownloads(context: Context, baseName: String, contacts: List<Pair<String, String>>): String? {
