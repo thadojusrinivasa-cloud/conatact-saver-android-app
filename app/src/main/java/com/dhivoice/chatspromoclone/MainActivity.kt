@@ -744,7 +744,7 @@ fun AddMembersScreen(context: Context, onBack: () -> Unit) {
 fun TemplatesScreen(context: Context, onBack: () -> Unit) {
     val prefs = context.getSharedPreferences("ChatspromoPrefs", Context.MODE_PRIVATE)
     var templateText by remember { mutableStateOf("{Hi|Hello} {name}! Welcome to Dhi Voice.") }
-    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v7", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
+    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v8", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
 
     Scaffold(
         topBar = {
@@ -761,7 +761,7 @@ fun TemplatesScreen(context: Context, onBack: () -> Unit) {
                 onClick = {
                     if (templateText.isNotBlank()) {
                         val updated = (listOf("Tpl :: $templateText") + savedList).distinct()
-                        prefs.edit().putStringSet("templates_v7", updated.toSet()).apply()
+                        prefs.edit().putStringSet("templates_v8", updated.toSet()).apply()
                         savedList = updated
                         Toast.makeText(context, "Saved template!", Toast.LENGTH_SHORT).show()
                     }

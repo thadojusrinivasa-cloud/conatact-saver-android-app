@@ -25,7 +25,7 @@ object ContactHelper {
             .replace("{name}", contactName, ignoreCase = true)
             .replace("{greeting}", greeting, ignoreCase = true)
 
-        val spintaxPattern = Regex("\{([^{}]+)\}")
+        val spintaxPattern = Regex("\\{([^{}]+)\\}")
         while (spintaxPattern.containsMatchIn(result)) {
             result = spintaxPattern.replace(result) { match ->
                 val options = match.groupValues[1].split("|")
