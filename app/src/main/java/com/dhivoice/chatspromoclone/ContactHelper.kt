@@ -203,11 +203,12 @@ object ContactHelper {
         val quoteChar = '"'
         val lineBreak = '
 '
+        val crChar = ''
         val sb = StringBuilder()
         sb.append("Name,Phone Number").append(lineBreak)
         for (entry in contacts) {
-            val cleanName = entry.first.filter { ch -> ch != quoteChar && ch != '' && ch != lineBreak }.trim()
-            val cleanNum = entry.second.filter { ch -> ch != quoteChar && ch != '' && ch != lineBreak }.trim()
+            val cleanName = entry.first.filter { ch -> ch != quoteChar && ch != crChar && ch != lineBreak }.trim()
+            val cleanNum = entry.second.filter { ch -> ch != quoteChar && ch != crChar && ch != lineBreak }.trim()
             sb.append(quoteChar).append(cleanName).append(quoteChar)
                 .append(',')
                 .append(quoteChar).append(cleanNum).append(quoteChar)
@@ -233,10 +234,11 @@ object ContactHelper {
         val outFileName = "$safeName.vcf"
         val lineBreak = '
 '
+        val crChar = ''
         val sb = StringBuilder()
         for (entry in contacts) {
-            val cleanName = entry.first.filter { ch -> ch != '' && ch != lineBreak }.trim()
-            val cleanNum = entry.second.filter { ch -> ch != '' && ch != lineBreak }.trim()
+            val cleanName = entry.first.filter { ch -> ch != crChar && ch != lineBreak }.trim()
+            val cleanNum = entry.second.filter { ch -> ch != crChar && ch != lineBreak }.trim()
             sb.append("BEGIN:VCARD").append(lineBreak)
             sb.append("VERSION:3.0").append(lineBreak)
             sb.append("FN:").append(cleanName).append(lineBreak)
