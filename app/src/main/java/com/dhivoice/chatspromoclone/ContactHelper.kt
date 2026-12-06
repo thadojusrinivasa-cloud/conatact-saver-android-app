@@ -164,7 +164,7 @@ object ContactHelper {
         return imported.distinctBy { it.second }
     }
 
-    fun saveExcelCSVToDownloads(context: Context, baseName: String, contacts: List<Pair<String, String>>): String? {
+    fun saveExcelCSVToDownloads(context: Context, baseName: String, contacts: List<Pair<String, String>>): String {
         val safeBase = baseName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
         val fileName = "${safeBase}_Excel.csv"
         val sb = StringBuilder()
@@ -174,14 +174,14 @@ object ContactHelper {
             val cNum = item.second.replace(""", "")
             sb.append("\"$cName\",\"$cNum\"\n")
         }
-        return writeToDownloads(context, fileName, "text/csv", sb.toString().toByteArray(Charsets.UTF_8))
+        return writeToDownloads(context, fileName, "text/csv", sb.toString().toByteArray(Charsets.UTF_8)) ?: ""
     }
 
-    fun saveCSVToDownloads(context: Context, baseName: String, contacts: List<Pair<String, String>>): String? {
+    fun saveCSVToDownloads(context: Context, baseName: String, contacts: List<Pair<String, String>>): String {
         return saveExcelCSVToDownloads(context, baseName, contacts)
     }
 
-    fun saveVCFToDownloads(context: Context, baseName: String, contacts: List<Pair<String, String>>): String? {
+    fun saveVCFToDownloads(context: Context, baseName: String, contacts: List<Pair<String, String>>): String {
         val safeBase = baseName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
         val fileName = "$safeBase.vcf"
         val sb = StringBuilder()
@@ -195,7 +195,7 @@ object ContactHelper {
             sb.append("TEL;TYPE=CELL:$cNum\n")
             sb.append("END:VCARD\n")
         }
-        return writeToDownloads(context, fileName, "text/x-vcard", sb.toString().toByteArray(Charsets.UTF_8))
+        return writeToDownloads(context, fileName, "text/x-vcard", sb.toString().toByteArray(Charsets.UTF_8)) ?: ""
     }
 
     private fun writeToDownloads(context: Context, fileName: String, mimeType: String, bytes: ByteArray): String? {

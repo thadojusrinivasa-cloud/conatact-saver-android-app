@@ -439,9 +439,9 @@ fun GroupExtractorScreen(context: Context, refreshTrigger: State<Int>, onBack: (
                     Button(
                         onClick = {
                             val pairs = extractedNumbers.mapIndexed { idx, num -> Pair("${customGroupName}_${idx + 1}", num) }
-                            val path = ContactHelper.saveExcelCSVToDownloads(context, customGroupName, pairs)
+                            val path: String = ContactHelper.saveExcelCSVToDownloads(context, customGroupName, pairs)
                             showSaveModal = false
-                            if (path != null) Toast.makeText(context, "Saved Excel CSV: $path", Toast.LENGTH_LONG).show()
+                            if (path.isNotEmpty()) Toast.makeText(context, "Saved Excel CSV: $path", Toast.LENGTH_LONG).show()
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Save Excel CSV (.CSV)") }
@@ -449,9 +449,9 @@ fun GroupExtractorScreen(context: Context, refreshTrigger: State<Int>, onBack: (
                     Button(
                         onClick = {
                             val pairs = extractedNumbers.mapIndexed { idx, num -> Pair("${customGroupName}_${idx + 1}", num) }
-                            val path = ContactHelper.saveVCFToDownloads(context, customGroupName, pairs)
+                            val path: String = ContactHelper.saveVCFToDownloads(context, customGroupName, pairs)
                             showSaveModal = false
-                            if (path != null) Toast.makeText(context, "Saved vCard: $path", Toast.LENGTH_LONG).show()
+                            if (path.isNotEmpty()) Toast.makeText(context, "Saved vCard: $path", Toast.LENGTH_LONG).show()
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Save vCard (.VCF)") }
@@ -744,7 +744,7 @@ fun AddMembersScreen(context: Context, onBack: () -> Unit) {
 fun TemplatesScreen(context: Context, onBack: () -> Unit) {
     val prefs = context.getSharedPreferences("ChatspromoPrefs", Context.MODE_PRIVATE)
     var templateText by remember { mutableStateOf("{Hi|Hello} {name}! Welcome to Dhi Voice.") }
-    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v6", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
+    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v7", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
 
     Scaffold(
         topBar = {
@@ -761,7 +761,7 @@ fun TemplatesScreen(context: Context, onBack: () -> Unit) {
                 onClick = {
                     if (templateText.isNotBlank()) {
                         val updated = (listOf("Tpl :: $templateText") + savedList).distinct()
-                        prefs.edit().putStringSet("templates_v6", updated.toSet()).apply()
+                        prefs.edit().putStringSet("templates_v7", updated.toSet()).apply()
                         savedList = updated
                         Toast.makeText(context, "Saved template!", Toast.LENGTH_SHORT).show()
                     }
@@ -821,8 +821,8 @@ fun ContactsScreen(context: Context, onBack: () -> Unit) {
                 OutlinedButton(
                     onClick = {
                         if (filtered.isNotEmpty()) {
-                            val p = ContactHelper.saveExcelCSVToDownloads(context, "Phone_Contacts", filtered)
-                            if (p != null) {
+                            val p: String = ContactHelper.saveExcelCSVToDownloads(context, "Phone_Contacts", filtered)
+                            if (p.isNotEmpty()) {
                                 lastSavedPath = p
                                 Toast.makeText(context, "CSV Saved: $p", Toast.LENGTH_LONG).show()
                             }
@@ -834,8 +834,8 @@ fun ContactsScreen(context: Context, onBack: () -> Unit) {
                 OutlinedButton(
                     onClick = {
                         if (filtered.isNotEmpty()) {
-                            val p = ContactHelper.saveVCFToDownloads(context, "Phone_Contacts", filtered)
-                            if (p != null) {
+                            val p: String = ContactHelper.saveVCFToDownloads(context, "Phone_Contacts", filtered)
+                            if (p.isNotEmpty()) {
                                 lastSavedPath = p
                                 Toast.makeText(context, "VCF Saved: $p", Toast.LENGTH_LONG).show()
                             }
