@@ -658,10 +658,9 @@ fun AddMembersScreen(context: Context, onBack: () -> Unit) {
                         }
                         val firstMember = selectedMembers.first()
                         val parsed = ContactHelper.parseSpintaxAndPlaceholders(inviteMessage, firstMember.first)
-                        val fullText = if (groupInviteLink.isBlank()) parsed else parsed + "
-" + groupInviteLink
+                        val fullText = if (groupInviteLink.isBlank()) parsed else "$parsed\n$groupInviteLink"
                         val intent = Intent(Intent.ACTION_VIEW).apply {
-                            data = Uri.parse("https://api.whatsapp.com/send?phone=" + firstMember.second + "&text=" + Uri.encode(fullText))
+                            data = Uri.parse("https://api.whatsapp.com/send?phone=${firstMember.second}&text=${Uri.encode(fullText)}")
                         }
                         context.startActivity(intent)
                     },
@@ -746,7 +745,7 @@ fun AddMembersScreen(context: Context, onBack: () -> Unit) {
 fun TemplatesScreen(context: Context, onBack: () -> Unit) {
     val prefs = context.getSharedPreferences("ChatspromoPrefs", Context.MODE_PRIVATE)
     var templateText by remember { mutableStateOf("{Hi|Hello} {name}! Welcome to Dhi Voice.") }
-    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v12", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
+    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v13", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
 
     Scaffold(
         topBar = {
@@ -763,7 +762,7 @@ fun TemplatesScreen(context: Context, onBack: () -> Unit) {
                 onClick = {
                     if (templateText.isNotBlank()) {
                         val updated = (listOf("Tpl :: $templateText") + savedList).distinct()
-                        prefs.edit().putStringSet("templates_v12", updated.toSet()).apply()
+                        prefs.edit().putStringSet("templates_v13", updated.toSet()).apply()
                         savedList = updated
                         Toast.makeText(context, "Saved template!", Toast.LENGTH_SHORT).show()
                     }

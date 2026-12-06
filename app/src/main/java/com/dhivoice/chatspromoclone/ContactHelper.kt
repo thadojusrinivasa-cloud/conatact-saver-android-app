@@ -16,10 +16,6 @@ import kotlin.random.Random
 
 object ContactHelper {
 
-    private val DQ: String = 34.toChar().toString()
-    private val LF: String = 10.toChar().toString()
-    private val CR: String = 13.toChar().toString()
-
     fun parseSpintaxAndPlaceholders(
         template: String,
         contactName: String = "Friend",
@@ -121,11 +117,7 @@ object ContactHelper {
                     )
                     .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, pair.second)
                     .withValue(
-                        ContactsContract.Data.MIMETYPE,
-                        ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
-                    )
-                    .withValue(
-                        ContactsContract.CommonDataKinds.Phone.TYPE,
+                        ContactsContract.Data.TYPE,
                         ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
                     )
                     .build()
@@ -173,7 +165,7 @@ object ContactHelper {
                             }
                         } else if (trimmed.contains(",") && !trimmed.startsWith("Name,", ignoreCase = true)) {
                             val parts = trimmed.split(",")
-                            val n = parts.getOrNull(0)?.replace(DQ, "")?.trim() ?: "Imported"
+                            val n = parts.getOrNull(0)?.filter { ch -> ch != '"' }?.trim() ?: "Imported"
                             val p = parts.getOrNull(1)?.filter { ch -> ch.isDigit() || ch == '+' } ?: ""
                             if (p.length in 10..15) {
                                 imported.add(Pair(n, p))
@@ -208,15 +200,18 @@ object ContactHelper {
     ): String {
         val safeName = cleanBaseName(baseName)
         val outFileName = "${safeName}_Excel.csv"
+        val quoteChar = '"'
+        val lineBreak = '\n'
+        val crChar = '\r'
         val sb = StringBuilder()
-        sb.append("Name,Phone Number").append(LF)
+        sb.append("Name,Phone Number").append(lineBreak)
         for (entry in contacts) {
-            val cleanName = entry.first.replace(DQ, "").replace(CR, "").replace(LF, " ").trim()
-            val cleanNum = entry.second.replace(DQ, "").replace(CR, "").replace(LF, "").trim()
-            sb.append(DQ).append(cleanName).append(DQ)
-                .append(",")
-                .append(DQ).append(cleanNum).append(DQ)
-                .append(LF)
+            val cleanName = entry.first.filter { ch -> ch != quoteChar && ch != crChar && ch != lineBreak }.trim()
+            val cleanNum = entry.second.filter { ch -> ch != quoteChar && ch != crChar && ch != lineBreak }.trim()
+            sb.append(quoteChar).append(cleanName).append(quoteChar)
+                .append(',')
+                .append(quoteChar).append(cleanNum).append(quoteChar)
+                .append(lineBreak)
         }
         return writeFileToDownloads(context, outFileName, "text/csv", sb.toString().toByteArray(Charsets.UTF_8)) ?: ""
     }
@@ -236,15 +231,17 @@ object ContactHelper {
     ): String {
         val safeName = cleanBaseName(baseName)
         val outFileName = "$safeName.vcf"
+        val lineBreak = '\n'
+        val crChar = '\r'
         val sb = StringBuilder()
         for (entry in contacts) {
-            val cleanName = entry.first.replace(CR, "").replace(LF, " ").trim()
-            val cleanNum = entry.second.replace(CR, "").replace(LF, "").trim()
-            sb.append("BEGIN:VCARD").append(LF)
-            sb.append("VERSION:3.0").append(LF)
-            sb.append("FN:").append(cleanName).append(LF)
-            sb.append("TEL;TYPE=CELL:").append(cleanNum).append(LF)
-            sb.append("END:VCARD").append(LF)
+            val cleanName = entry.first.filter { ch -> ch != crChar && ch != lineBreak }.trim()
+            val cleanNum = entry.second.filter { ch -> ch != crChar && ch != lineBreak }.trim()
+            sb.append("BEGIN:VCARD").append(lineBreak)
+            sb.append("VERSION:3.0").append(lineBreak)
+            sb.append("FN:").append(cleanName).append(lineBreak)
+            sb.append("TEL;TYPE=CELL:").append(cleanNum).append(lineBreak)
+            sb.append("END:VCARD").append(lineBreak)
         }
         return writeFileToDownloads(context, outFileName, "text/x-vcard", sb.toString().toByteArray(Charsets.UTF_8)) ?: ""
     }
