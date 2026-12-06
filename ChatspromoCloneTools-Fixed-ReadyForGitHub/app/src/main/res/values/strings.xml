@@ -1,5 +1,0 @@
-<resources>
-    <string name="app_name">Chatspromo Clone Tools</string>
-    <string name="accessibility_service_label">Chatspromo Group Extractor</string>
-    <string name="accessibility_service_description">Scans visible WhatsApp group participant lists for phone numbers so you can export them locally to CSV or VCF files. Does not send messages or collect private chats.</string>
-</resources>
