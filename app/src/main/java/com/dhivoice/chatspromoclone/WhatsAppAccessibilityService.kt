@@ -43,14 +43,9 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     private fun cleanAndAdd(raw: String?, results: MutableSet<String>) {
         if (raw.isNullOrBlank()) return
 
-        // Pattern to match phone numbers
-        val regex = Regex("[+]?[0-9][0-9\\s-]{8,15}[0-9]")
-        val matches = regex.findAll(raw)
-        for (match in matches) {
-            val cleaned = match.value.replace(Regex("[^0-9+]"), "")
-            if (cleaned.length in 10..15) {
-                results.add(cleaned)
-            }
+        val digitsOnly = raw.replace(Regex("[^0-9+]"), "")
+        if (digitsOnly.length in 10..15) {
+            results.add(digitsOnly)
         }
     }
 

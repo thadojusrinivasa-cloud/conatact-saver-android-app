@@ -104,7 +104,7 @@ fun ChatspromoSuiteApp(context: Context, refreshTrigger: State<Int>) {
 
     when (currentRoute) {
         AppRoute.HOME -> HomeDashboard(context, onNavigate = { currentRoute = it })
-        AppRoute.SEND_MESSAGES -> SendMessagesCampaignScreen(
+        AppRoute.SEND_MESSAGES -> SendMessagesScreen(
             context = context,
             onBack = { currentRoute = AppRoute.HOME },
             onCampaignCreated = { camp ->
@@ -112,15 +112,15 @@ fun ChatspromoSuiteApp(context: Context, refreshTrigger: State<Int>) {
                 currentRoute = AppRoute.CAMPAIGNS
             }
         )
-        AppRoute.CAMPAIGNS -> CampaignsDashboardScreen(
+        AppRoute.CAMPAIGNS -> CampaignsScreen(
             campaigns = campaigns,
             onBack = { currentRoute = AppRoute.HOME },
             onCreateNew = { currentRoute = AppRoute.SEND_MESSAGES }
         )
-        AppRoute.GROUP_EXTRACTOR -> GroupExtractorToolScreen(context, refreshTrigger, onBack = { currentRoute = AppRoute.HOME })
-        AppRoute.ADD_MEMBERS -> AddMembersComprehensiveScreen(context, onBack = { currentRoute = AppRoute.HOME })
-        AppRoute.TEMPLATES -> TemplatesStudioScreen(context, onBack = { currentRoute = AppRoute.HOME })
-        AppRoute.CONTACTS -> ContactsHubScreen(context, onBack = { currentRoute = AppRoute.HOME })
+        AppRoute.GROUP_EXTRACTOR -> GroupExtractorScreen(context, refreshTrigger, onBack = { currentRoute = AppRoute.HOME })
+        AppRoute.ADD_MEMBERS -> AddMembersScreen(context, onBack = { currentRoute = AppRoute.HOME })
+        AppRoute.TEMPLATES -> TemplatesScreen(context, onBack = { currentRoute = AppRoute.HOME })
+        AppRoute.CONTACTS -> ContactsScreen(context, onBack = { currentRoute = AppRoute.HOME })
     }
 }
 
@@ -151,16 +151,11 @@ fun HomeDashboard(context: Context, onNavigate: (AppRoute) -> Unit) {
                     color = Color(0xFF075E54)
                 )
             }
-            Row {
-                IconButton(onClick = { Toast.makeText(context, "Dhi Voice Marketing Suite v4.0", Toast.LENGTH_SHORT).show() }) {
-                    Icon(Icons.Default.WorkspacePremium, contentDescription = "Pro", tint = Color(0xFFFFA000))
-                }
-                IconButton(onClick = {
-                    val intent = context.packageManager.getLaunchIntentForPackage("com.whatsapp")
-                    if (intent != null) context.startActivity(intent)
-                }) {
-                    Icon(Icons.Default.Menu, contentDescription = "Menu", tint = Color(0xFF333333))
-                }
+            IconButton(onClick = {
+                val intent = context.packageManager.getLaunchIntentForPackage("com.whatsapp")
+                if (intent != null) context.startActivity(intent)
+            }) {
+                Icon(Icons.Default.Menu, contentDescription = "Menu", tint = Color(0xFF333333))
             }
         }
 
@@ -304,293 +299,14 @@ fun DashboardTile(
     }
 }
 
-// -------------------------------------------------------------
-// ADD MEMBERS: FULL ADVANCED COMPONENT (Phonebook + CSV + VCF + Multi-Select + Bulk Add to WhatsApp Group)
-// -------------------------------------------------------------
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddMembersComprehensiveScreen(context: Context, onBack: () -> Unit) {
-    var groupInviteLink by remember { mutableStateOf("") }
-    var groupCustomTag by remember { mutableStateOf("MyWhatsAppGroup") }
-    var inviteMessage by remember { mutableStateOf("Hi {name}! You are cordially invited to join our WhatsApp group:") }
-    var searchQuery by remember { mutableStateOf("") }
-
-    val loadedCandidatePool = remember { mutableStateListOf<Pair<String, String>>() }
-    val selectedMembers = remember { mutableStateListOf<Pair<String, String>>() }
-
-    // 1. Phone Contacts Reader Launcher
-    val phoneContactsLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            val phoneList = ContactHelper.readPhoneContacts(context)
-            loadedCandidatePool.clear()
-            loadedCandidatePool.addAll(phoneList)
-            selectedMembers.clear()
-            selectedMembers.addAll(phoneList)
-            Toast.makeText(context, "Loaded ${phoneList.size} contacts from Phonebook", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, "Read contacts permission required", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // 2. CSV / VCF File Import Launcher
-    val fileImportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { fileUri: Uri? ->
-        if (fileUri != null) {
-            val importedList = ContactHelper.importContactsFromUri(context, fileUri)
-            if (importedList.isNotEmpty()) {
-                loadedCandidatePool.clear()
-                loadedCandidatePool.addAll(importedList)
-                selectedMembers.clear()
-                selectedMembers.addAll(importedList)
-                Toast.makeText(context, "Imported ${importedList.size} contacts from selected file!", Toast.LENGTH_LONG).show()
-            } else {
-                Toast.makeText(context, "No contacts could be read from this file", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    // 3. Save to Phone Contacts Launcher (for CSV/VCF imported contacts so WhatsApp group add screen sees them)
-    val writePermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        val canWrite = perms[Manifest.permission.WRITE_CONTACTS] == true
-        if (canWrite && selectedMembers.isNotEmpty()) {
-            val savedCount = ContactHelper.bulkSaveToPhone(context, selectedMembers, groupCustomTag)
-            Toast.makeText(context, "$savedCount contacts saved to Phone Contacts with prefix '$groupCustomTag'!", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    val filteredPool = loadedCandidatePool.filter {
-        it.first.contains(searchQuery, ignoreCase = true) || it.second.contains(searchQuery)
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Bulk Add Members to Group") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF6A1B9A),
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White
-                )
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // STEP 1: IMPORT / LOAD CONTACTS SOURCES
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Step 1: Choose Contact Source", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text("Load from Phonebook, CSV Excel or VCF files:", fontSize = 11.sp, color = Color.Gray)
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { phoneContactsLauncher.launch(Manifest.permission.READ_CONTACTS) },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B))
-                        ) {
-                            Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Phonebook", fontSize = 11.sp)
-                        }
-
-                        Button(
-                            onClick = { fileImportLauncher.launch("*/*") },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0))
-                        ) {
-                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Import CSV / VCF", fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
-
-            // STEP 2: GROUP NAME & WHATSAPP ADD/INVITE SETTINGS
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Step 2: WhatsApp Group Options", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    OutlinedTextField(
-                        value = groupCustomTag,
-                        onValueChange = { groupCustomTag = it },
-                        label = { Text("Group Tag / Prefix for Contacts") },
-                        placeholder = { Text("e.g. MyGroupMember") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    OutlinedTextField(
-                        value = groupInviteLink,
-                        onValueChange = { groupInviteLink = it },
-                        label = { Text("Group Link (Optional for direct invite)") },
-                        placeholder = { Text("https://chat.whatsapp.com/...") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                }
-            }
-
-            // STEP 3: DUAL ADD METHODS (Method A: Bulk Sync to Phone for 1-Click WhatsApp Add Participant; Method B: Direct Invite Message)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        if (selectedMembers.isEmpty()) {
-                            Toast.makeText(context, "Select contacts to add first!", Toast.LENGTH_SHORT).show()
-                            return@Button
-                        }
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
-                            val saved = ContactHelper.bulkSaveToPhone(context, selectedMembers, groupCustomTag)
-                            Toast.makeText(context, "$saved contacts synced to Phonebook! Opening WhatsApp Group...", Toast.LENGTH_LONG).show()
-
-                            // Open WhatsApp directly so admin can tap 'Add Participant' and easily select this group tag
-                            val launchIntent = context.packageManager.getLaunchIntentForPackage("com.whatsapp")
-                            if (launchIntent != null) context.startActivity(launchIntent)
-                        } else {
-                            writePermissionLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))
-                        }
-                    },
-                    modifier = Modifier.weight(1.1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
-                ) {
-                    Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("A: Add to WhatsApp Group", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-
-                Button(
-                    onClick = {
-                        if (selectedMembers.isEmpty()) {
-                            Toast.makeText(context, "Select contacts first!", Toast.LENGTH_SHORT).show()
-                            return@Button
-                        }
-                        val firstMember = selectedMembers.first()
-                        val fullText = "${ContactHelper.parseSpintaxAndPlaceholders(inviteMessage, firstMember.first)}\\n$groupInviteLink"
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            data = Uri.parse("https://api.whatsapp.com/send?phone=${firstMember.second}&text=${Uri.encode(fullText)}")
-                        }
-                        context.startActivity(intent)
-                    },
-                    modifier = Modifier.weight(0.9f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A1B9A))
-                ) {
-                    Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("B: Send Invite", fontSize = 11.sp)
-                }
-            }
-
-            // SEARCH BAR & SELECT ALL CONTROLS
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("Search by Name or Number") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = filteredPool.isNotEmpty() && selectedMembers.containsAll(filteredPool),
-                        onCheckedChange = { checked ->
-                            if (checked) {
-                                filteredPool.forEach { if (!selectedMembers.contains(it)) selectedMembers.add(it) }
-                            } else {
-                                selectedMembers.removeAll(filteredPool.toSet())
-                            }
-                        }
-                    )
-                    Text("Select All (${selectedMembers.size}/${filteredPool.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
-
-                TextButton(onClick = { selectedMembers.clear() }) {
-                    Text("Deselect All", fontSize = 12.sp, color = Color.Red)
-                }
-            }
-
-            // CONTACTS LIST WITH MULTI-SELECT CHECKBOXES
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(filteredPool) { contact ->
-                    val isChecked = selectedMembers.contains(contact)
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .clickable {
-                                if (isChecked) selectedMembers.remove(contact)
-                                else selectedMembers.add(contact)
-                            },
-                        colors = CardDefaults.cardColors(containerColor = Color.White)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = isChecked,
-                                onCheckedChange = { c ->
-                                    if (c) selectedMembers.add(contact)
-                                    else selectedMembers.remove(contact)
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(contact.first, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text(contact.second, fontSize = 12.sp, color = Color.Gray)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// -------------------------------------------------------------
-// EXISTING OTHER SCREENS PRESERVED WITH COMPLETE FUNCTIONALITY
-// -------------------------------------------------------------
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SendMessagesCampaignScreen(
+fun SendMessagesScreen(
     context: Context,
     onBack: () -> Unit,
     onCampaignCreated: (CampaignItem) -> Unit
 ) {
-    var campaignName by remember { mutableStateOf("Bulk Broadcast") }
+    var campaignName by remember { mutableStateOf("Bulk Campaign") }
     var messageBody by remember { mutableStateOf("{Hi|Hello|Hey} {name}! Greetings from Dhi Voice.") }
     val availableNumbers = remember { mutableStateListOf<Pair<String, String>>() }
     val selectedForCampaign = remember { mutableStateListOf<Pair<String, String>>() }
@@ -661,7 +377,7 @@ fun SendMessagesCampaignScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CampaignsDashboardScreen(campaigns: MutableList<CampaignItem>, onBack: () -> Unit, onCreateNew: () -> Unit) {
+fun CampaignsScreen(campaigns: MutableList<CampaignItem>, onBack: () -> Unit, onCreateNew: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -691,7 +407,7 @@ fun CampaignsDashboardScreen(campaigns: MutableList<CampaignItem>, onBack: () ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GroupExtractorToolScreen(context: Context, refreshTrigger: State<Int>, onBack: () -> Unit) {
+fun GroupExtractorScreen(context: Context, refreshTrigger: State<Int>, onBack: () -> Unit) {
     val prefs = context.getSharedPreferences("ChatspromoPrefs", Context.MODE_PRIVATE)
     var extractedNumbers by remember { mutableStateOf(listOf<String>()) }
     var customGroupName by remember { mutableStateOf("WA_Group_Extracted") }
@@ -792,10 +508,243 @@ fun GroupExtractorToolScreen(context: Context, refreshTrigger: State<Int>, onBac
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TemplatesStudioScreen(context: Context, onBack: () -> Unit) {
+fun AddMembersScreen(context: Context, onBack: () -> Unit) {
+    var groupInviteLink by remember { mutableStateOf("") }
+    var groupCustomTag by remember { mutableStateOf("MyWhatsAppGroup") }
+    var inviteMessage by remember { mutableStateOf("Hi {name}! You are invited to join our WhatsApp group:") }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val loadedCandidatePool = remember { mutableStateListOf<Pair<String, String>>() }
+    val selectedMembers = remember { mutableStateListOf<Pair<String, String>>() }
+
+    val phoneContactsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val phoneList = ContactHelper.readPhoneContacts(context)
+            loadedCandidatePool.clear()
+            loadedCandidatePool.addAll(phoneList)
+            selectedMembers.clear()
+            selectedMembers.addAll(phoneList)
+            Toast.makeText(context, "Loaded ${phoneList.size} contacts from Phonebook", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Read contacts permission required", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val fileImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { fileUri: Uri? ->
+        if (fileUri != null) {
+            val importedList = ContactHelper.importContactsFromUri(context, fileUri)
+            if (importedList.isNotEmpty()) {
+                loadedCandidatePool.clear()
+                loadedCandidatePool.addAll(importedList)
+                selectedMembers.clear()
+                selectedMembers.addAll(importedList)
+                Toast.makeText(context, "Imported ${importedList.size} contacts from selected file!", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(context, "No contacts could be read from this file", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val writePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val canWrite = perms[Manifest.permission.WRITE_CONTACTS] == true
+        if (canWrite && selectedMembers.isNotEmpty()) {
+            val savedCount = ContactHelper.bulkSaveToPhone(context, selectedMembers, groupCustomTag)
+            Toast.makeText(context, "$savedCount contacts saved to Phone Contacts with prefix '$groupCustomTag'!", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val filteredPool = loadedCandidatePool.filter {
+        it.first.contains(searchQuery, ignoreCase = true) || it.second.contains(searchQuery)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Bulk Add Members to Group") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF6A1B9A), titleContentColor = Color.White, navigationIconContentColor = Color.White)
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text("Step 1: Choose Contact Source", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { phoneContactsLauncher.launch(Manifest.permission.READ_CONTACTS) },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B))
+                        ) {
+                            Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Phonebook", fontSize = 11.sp)
+                        }
+                        Button(
+                            onClick = { fileImportLauncher.launch("*/*") },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0))
+                        ) {
+                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Import CSV / VCF", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text("Step 2: WhatsApp Group Options", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = groupCustomTag,
+                        onValueChange = { groupCustomTag = it },
+                        label = { Text("Group Tag / Prefix for Contacts") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = groupInviteLink,
+                        onValueChange = { groupInviteLink = it },
+                        label = { Text("Group Link (Optional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (selectedMembers.isEmpty()) {
+                            Toast.makeText(context, "Select contacts to add first!", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                            val saved = ContactHelper.bulkSaveToPhone(context, selectedMembers, groupCustomTag)
+                            Toast.makeText(context, "$saved contacts synced to Phonebook! Opening WhatsApp...", Toast.LENGTH_LONG).show()
+                            val launchIntent = context.packageManager.getLaunchIntentForPackage("com.whatsapp")
+                            if (launchIntent != null) context.startActivity(launchIntent)
+                        } else {
+                            writePermissionLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))
+                        }
+                    },
+                    modifier = Modifier.weight(1.1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                ) {
+                    Text("Add to WhatsApp Group", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = {
+                        if (selectedMembers.isEmpty()) {
+                            Toast.makeText(context, "Select contacts first!", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        val firstMember = selectedMembers.first()
+                        val fullText = "${ContactHelper.parseSpintaxAndPlaceholders(inviteMessage, firstMember.first)}\n$groupInviteLink"
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            data = Uri.parse("https://api.whatsapp.com/send?phone=${firstMember.second}&text=${Uri.encode(fullText)}")
+                        }
+                        context.startActivity(intent)
+                    },
+                    modifier = Modifier.weight(0.9f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A1B9A))
+                ) {
+                    Text("Send Invite", fontSize = 11.sp)
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Search by Name or Number") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = filteredPool.isNotEmpty() && selectedMembers.containsAll(filteredPool),
+                        onCheckedChange = { checked ->
+                            if (checked) {
+                                filteredPool.forEach { if (!selectedMembers.contains(it)) selectedMembers.add(it) }
+                            } else {
+                                selectedMembers.removeAll(filteredPool.toSet())
+                            }
+                        }
+                    )
+                    Text("Select All (${selectedMembers.size}/${filteredPool.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { selectedMembers.clear() }) {
+                    Text("Deselect All", fontSize = 12.sp, color = Color.Red)
+                }
+            }
+
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(filteredPool) { contact ->
+                    val isChecked = selectedMembers.contains(contact)
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .clickable {
+                                if (isChecked) selectedMembers.remove(contact)
+                                else selectedMembers.add(contact)
+                            },
+                        colors = CardDefaults.cardColors(containerColor = Color.White)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { c ->
+                                    if (c) selectedMembers.add(contact)
+                                    else selectedMembers.remove(contact)
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(contact.first, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text(contact.second, fontSize = 12.sp, color = Color.Gray)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TemplatesScreen(context: Context, onBack: () -> Unit) {
     val prefs = context.getSharedPreferences("ChatspromoPrefs", Context.MODE_PRIVATE)
     var templateText by remember { mutableStateOf("{Hi|Hello} {name}! Welcome to Dhi Voice.") }
-    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v4", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
+    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v5", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
 
     Scaffold(
         topBar = {
@@ -812,7 +761,7 @@ fun TemplatesStudioScreen(context: Context, onBack: () -> Unit) {
                 onClick = {
                     if (templateText.isNotBlank()) {
                         val updated = (listOf("Tpl :: $templateText") + savedList).distinct()
-                        prefs.edit().putStringSet("templates_v4", updated.toSet()).apply()
+                        prefs.edit().putStringSet("templates_v5", updated.toSet()).apply()
                         savedList = updated
                         Toast.makeText(context, "Saved template!", Toast.LENGTH_SHORT).show()
                     }
@@ -833,7 +782,7 @@ fun TemplatesStudioScreen(context: Context, onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ContactsHubScreen(context: Context, onBack: () -> Unit) {
+fun ContactsScreen(context: Context, onBack: () -> Unit) {
     val contacts = remember { mutableStateListOf<Pair<String, String>>() }
     var search by remember { mutableStateOf("") }
 

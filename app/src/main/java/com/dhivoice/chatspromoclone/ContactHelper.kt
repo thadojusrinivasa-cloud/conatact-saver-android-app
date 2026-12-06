@@ -21,13 +21,14 @@ object ContactHelper {
         contactName: String = "Friend",
         greeting: String = "Namaskaram"
     ): String {
-        var result = template.replace("{name}", contactName, ignoreCase = true)
+        var result = template
+            .replace("{name}", contactName, ignoreCase = true)
             .replace("{greeting}", greeting, ignoreCase = true)
 
-        val spintaxRegex = Regex("\\{([^{}]+)\\}")
-        while (spintaxRegex.containsMatchIn(result)) {
-            result = spintaxRegex.replace(result) { matchResult ->
-                val options = matchResult.groupValues[1].split("|")
+        val spintaxPattern = Regex("\{([^{}]+)\}")
+        while (spintaxPattern.containsMatchIn(result)) {
+            result = spintaxPattern.replace(result) { match ->
+                val options = match.groupValues[1].split("|")
                 if (options.isNotEmpty()) options[Random.nextInt(options.size)].trim() else ""
             }
         }
@@ -63,12 +64,12 @@ object ContactHelper {
         return contactList.distinctBy { it.second }
     }
 
-    fun bulkSaveToPhone(context: Context, numbers: List<Pair<String, String>>, customGroupPrefix: String = "WA_Member"): Int {
+    fun bulkSaveToPhone(context: Context, contacts: List<Pair<String, String>>, customGroupPrefix: String = "WA_Member"): Int {
         val resolver: ContentResolver = context.contentResolver
         val operations = ArrayList<ContentProviderOperation>()
         var savedCount = 0
 
-        numbers.forEachIndexed { index, pair ->
+        contacts.forEachIndexed { index, pair ->
             val rawContactIndex = operations.size
             val contactName = if (pair.first.isBlank() || pair.first.startsWith("Contact") || pair.first.startsWith("Extracted")) {
                 "$customGroupPrefix ${index + 1}"
@@ -95,7 +96,7 @@ object ContactHelper {
                 ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
                     .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawContactIndex)
                     .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
-                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, pair.second)
+                    .withValue(ContactsContract.Data.NUMBER, pair.second)
                     .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
                     .build()
             )
@@ -164,25 +165,33 @@ object ContactHelper {
     }
 
     fun saveExcelCSVToDownloads(context: Context, baseName: String, contacts: List<Pair<String, String>>): String? {
-        val fileName = "${baseName.replace(Regex("[^a-zA-Z0-9_-]"), "_")}_Excel.csv"
-        val content = StringBuilder("\uFEFFName,Phone Number\n")
-        contacts.forEach { (name, number) ->
-            content.append("\"$name\",\"$number\"\n")
+        val safeBase = baseName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val fileName = "${safeBase}_Excel.csv"
+        val sb = StringBuilder()
+        sb.append("\uFEFFName,Phone Number\n")
+        for (item in contacts) {
+            val cName = item.first.replace(""", "")
+            val cNum = item.second.replace(""", "")
+            sb.append("\"$cName\",\"$cNum\"\n")
         }
-        return writeToDownloads(context, fileName, "text/csv", content.toString().toByteArray())
+        return writeToDownloads(context, fileName, "text/csv", sb.toString().toByteArray(Charsets.UTF_8))
     }
 
     fun saveVCFToDownloads(context: Context, baseName: String, contacts: List<Pair<String, String>>): String? {
-        val fileName = "${baseName.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.vcf"
-        val content = StringBuilder()
-        contacts.forEach { (name, number) ->
-            content.append("BEGIN:VCARD\n")
-            content.append("VERSION:3.0\n")
-            content.append("FN:$name\n")
-            content.append("TEL;TYPE=CELL:$number\n")
-            content.append("END:VCARD\n")
+        val safeBase = baseName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val fileName = "$safeBase.vcf"
+        val sb = StringBuilder()
+        for (item in contacts) {
+            val cName = item.first.replace("
+", " ").trim()
+            val cNum = item.second.trim()
+            sb.append("BEGIN:VCARD\n")
+            sb.append("VERSION:3.0\n")
+            sb.append("FN:$cName\n")
+            sb.append("TEL;TYPE=CELL:$cNum\n")
+            sb.append("END:VCARD\n")
         }
-        return writeToDownloads(context, fileName, "text/x-vcard", content.toString().toByteArray())
+        return writeToDownloads(context, fileName, "text/x-vcard", sb.toString().toByteArray(Charsets.UTF_8))
     }
 
     private fun writeToDownloads(context: Context, fileName: String, mimeType: String, bytes: ByteArray): String? {
