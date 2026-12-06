@@ -117,7 +117,7 @@ object ContactHelper {
                     )
                     .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, pair.second)
                     .withValue(
-                        ContactsContract.Data.TYPE,
+                        ContactsContract.Data.DATA2,
                         ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
                     )
                     .build()
