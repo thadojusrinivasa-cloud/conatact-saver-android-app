@@ -25,12 +25,17 @@ object ContactHelper {
             .replace("{name}", contactName, ignoreCase = true)
             .replace("{greeting}", greeting, ignoreCase = true)
 
-        val spintaxPattern = Regex("\\{([^{}]+)\\}")
-        while (spintaxPattern.containsMatchIn(result)) {
-            result = spintaxPattern.replace(result) { match ->
-                val options = match.groupValues[1].split("|")
-                if (options.isNotEmpty()) options[Random.nextInt(options.size)].trim() else ""
-            }
+        val openBrace = '{'
+        val closeBrace = '}'
+        while (true) {
+            val endIdx = result.indexOf(closeBrace)
+            if (endIdx == -1) break
+            val startIdx = result.lastIndexOf(openBrace, endIdx)
+            if (startIdx == -1) break
+            val inner = result.substring(startIdx + 1, endIdx)
+            val options = inner.split("|")
+            val chosen = if (options.isNotEmpty()) options[Random.nextInt(options.size)].trim() else ""
+            result = result.removeRange(startIdx, endIdx + 1).replaceRange(startIdx, startIdx, chosen)
         }
         return result
     }
@@ -160,7 +165,7 @@ object ContactHelper {
                             }
                         } else if (trimmed.contains(",") && !trimmed.startsWith("Name,", ignoreCase = true)) {
                             val parts = trimmed.split(",")
-                            val n = parts.getOrNull(0)?.replace(""", "")?.trim() ?: "Imported"
+                            val n = parts.getOrNull(0)?.filter { ch -> ch != '"' }?.trim() ?: "Imported"
                             val p = parts.getOrNull(1)?.filter { ch -> ch.isDigit() || ch == '+' } ?: ""
                             if (p.length in 10..15) {
                                 imported.add(Pair(n, p))
@@ -181,11 +186,11 @@ object ContactHelper {
         return imported.distinctBy { it.second }
     }
 
-    private fun sanitizeFileBase(baseName: String): String {
-        val cleaned = baseName.map { ch ->
+    private fun cleanBaseName(rawName: String): String {
+        val filtered = rawName.map { ch ->
             if (ch.isLetterOrDigit() || ch == '_' || ch == '-') ch else '_'
         }.joinToString("")
-        return if (cleaned.isBlank()) "Contacts_Export" else cleaned
+        return if (filtered.isBlank()) "Contacts_Export" else filtered
     }
 
     fun saveExcelCSVToDownloads(
@@ -193,20 +198,22 @@ object ContactHelper {
         baseName: String,
         contacts: List<Pair<String, String>>
     ): String {
-        val safeBase = sanitizeFileBase(baseName)
-        val fileName = "${safeBase}_Excel.csv"
-        val quote = """
-        val nl = "
-"
-        val bom = "﻿"
+        val safeName = cleanBaseName(baseName)
+        val outFileName = "${safeName}_Excel.csv"
+        val quoteChar = '"'
+        val lineBreak = '
+'
         val sb = StringBuilder()
-        sb.append("${bom}Name,Phone Number$nl")
-        for (item in contacts) {
-            val cName = item.first.replace(quote, "").replace("", "").replace(nl, " ").trim()
-            val cNum = item.second.replace(quote, "").replace("", "").replace(nl, "").trim()
-            sb.append("$quote$cName$quote,$quote$cNum$quote$nl")
+        sb.append("Name,Phone Number").append(lineBreak)
+        for (entry in contacts) {
+            val cleanName = entry.first.filter { ch -> ch != quoteChar && ch != '' && ch != lineBreak }.trim()
+            val cleanNum = entry.second.filter { ch -> ch != quoteChar && ch != '' && ch != lineBreak }.trim()
+            sb.append(quoteChar).append(cleanName).append(quoteChar)
+                .append(',')
+                .append(quoteChar).append(cleanNum).append(quoteChar)
+                .append(lineBreak)
         }
-        return writeToDownloads(context, fileName, "text/csv", sb.toString().toByteArray(Charsets.UTF_8)) ?: ""
+        return writeFileToDownloads(context, outFileName, "text/csv", sb.toString().toByteArray(Charsets.UTF_8)) ?: ""
     }
 
     fun saveCSVToDownloads(
@@ -222,32 +229,32 @@ object ContactHelper {
         baseName: String,
         contacts: List<Pair<String, String>>
     ): String {
-        val safeBase = sanitizeFileBase(baseName)
-        val fileName = "$safeBase.vcf"
-        val nl = "
-"
+        val safeName = cleanBaseName(baseName)
+        val outFileName = "$safeName.vcf"
+        val lineBreak = '
+'
         val sb = StringBuilder()
-        for (item in contacts) {
-            val cName = item.first.replace("", "").replace(nl, " ").trim()
-            val cNum = item.second.replace("", "").replace(nl, "").trim()
-            sb.append("BEGIN:VCARD$nl")
-            sb.append("VERSION:3.0$nl")
-            sb.append("FN:$cName$nl")
-            sb.append("TEL;TYPE=CELL:$cNum$nl")
-            sb.append("END:VCARD$nl")
+        for (entry in contacts) {
+            val cleanName = entry.first.filter { ch -> ch != '' && ch != lineBreak }.trim()
+            val cleanNum = entry.second.filter { ch -> ch != '' && ch != lineBreak }.trim()
+            sb.append("BEGIN:VCARD").append(lineBreak)
+            sb.append("VERSION:3.0").append(lineBreak)
+            sb.append("FN:").append(cleanName).append(lineBreak)
+            sb.append("TEL;TYPE=CELL:").append(cleanNum).append(lineBreak)
+            sb.append("END:VCARD").append(lineBreak)
         }
-        return writeToDownloads(context, fileName, "text/x-vcard", sb.toString().toByteArray(Charsets.UTF_8)) ?: ""
+        return writeFileToDownloads(context, outFileName, "text/x-vcard", sb.toString().toByteArray(Charsets.UTF_8)) ?: ""
     }
 
-    private fun writeToDownloads(
+    private fun writeFileToDownloads(
         context: Context,
-        fileName: String,
+        targetName: String,
         mimeType: String,
         bytes: ByteArray
     ): String? {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, targetName)
             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
@@ -260,7 +267,7 @@ object ContactHelper {
                 stream.write(bytes)
                 stream.flush()
             }
-            return "/storage/emulated/0/Download/$fileName"
+            return "/storage/emulated/0/Download/$targetName"
         }
         return null
     }
