@@ -14,36 +14,7 @@ import java.io.InputStreamReader
 import java.io.OutputStream
 import kotlin.random.Random
 
-data class BulkSaveOutcome(
-    val newlySavedCount: Int,
-    val duplicateSkippedCount: Int,
-    val duplicateNumbers: List<String>,
-    val appliedLabel: String
-)
-
 object ContactHelper {
-
-    fun normalizePhoneDigits(rawNumber: String): String {
-        val digitsOnly = rawNumber.filter { ch -> ch.isDigit() }
-        return if (digitsOnly.length > 10) digitsOnly.takeLast(10) else digitsOnly
-    }
-
-    fun formatSeriesName(seriesName: String, startFrom: Int, index: Int): String {
-        val prefix = seriesName.trim().ifBlank { "contact" }
-        val safeStart = if (startFrom < 1) 1 else startFrom
-        return "$prefix ${safeStart + index}"
-    }
-
-    fun formatLabeledContactName(
-        groupLabel: String,
-        seriesName: String,
-        startFrom: Int,
-        index: Int
-    ): String {
-        val serialLabel = formatSeriesName(seriesName, startFrom, index)
-        val cleanLabel = groupLabel.trim()
-        return if (cleanLabel.isNotEmpty()) "$cleanLabel - $serialLabel" else serialLabel
-    }
 
     fun parseSpintaxAndPlaceholders(
         template: String,
@@ -95,110 +66,29 @@ object ContactHelper {
                 }
             }
         }
-        return contactList.distinctBy { normalizePhoneDigits(it.second) }
+        return contactList.distinctBy { it.second }
     }
 
-    fun getExistingPhoneNumberKeys(context: Context): Set<String> {
-        val existingKeys = mutableSetOf<String>()
-        val resolver: ContentResolver = context.contentResolver
-        val cursor = resolver.query(
-            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
-            null,
-            null,
-            null
-        )
-
-        cursor?.use {
-            val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-            while (it.moveToNext()) {
-                val raw = if (numIdx != -1) it.getString(numIdx) ?: "" else ""
-                val key = normalizePhoneDigits(raw)
-                if (key.length >= 10) {
-                    existingKeys.add(key)
-                }
-            }
-        }
-        return existingKeys
-    }
-
-    fun findDuplicateKeys(context: Context, entries: List<Pair<String, String>>): Set<String> {
-        val existingKeys = getExistingPhoneNumberKeys(context)
-        val duplicates = mutableSetOf<String>()
-        for (entry in entries) {
-            val key = normalizePhoneDigits(entry.second)
-            if (key.length >= 10 && existingKeys.contains(key)) {
-                duplicates.add(key)
-            }
-        }
-        return duplicates
-    }
-
-    private fun getOrCreateContactGroupRowId(resolver: ContentResolver, groupTitle: String): Long? {
-        val cleanTitle = groupTitle.trim()
-        if (cleanTitle.isEmpty()) return null
-
-        try {
-            resolver.query(
-                ContactsContract.Groups.CONTENT_URI,
-                arrayOf(ContactsContract.Groups._ID),
-                "${ContactsContract.Groups.TITLE} = ? AND ${ContactsContract.Groups.DELETED} != 1",
-                arrayOf(cleanTitle),
-                null
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idIdx = cursor.getColumnIndex(ContactsContract.Groups._ID)
-                    if (idIdx != -1) {
-                        return cursor.getLong(idIdx)
-                    }
-                }
-            }
-
-            val values = ContentValues().apply {
-                put(ContactsContract.Groups.TITLE, cleanTitle)
-                put(ContactsContract.Groups.GROUP_VISIBLE, 1)
-            }
-            val insertedUri = resolver.insert(ContactsContract.Groups.CONTENT_URI, values)
-            return insertedUri?.lastPathSegment?.toLongOrNull()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            return null
-        }
-    }
-
-    fun bulkSaveUniqueToPhone(
+    fun bulkSaveToPhone(
         context: Context,
         contacts: List<Pair<String, String>>,
-        seriesName: String = "contact",
-        startFrom: Int = 1,
-        groupLabel: String = ""
-    ): BulkSaveOutcome {
+        customGroupPrefix: String = "WA_Member"
+    ): Int {
         val resolver: ContentResolver = context.contentResolver
-        val existingKeys = getExistingPhoneNumberKeys(context)
-        val seenInBatch = mutableSetOf<String>()
-        val duplicateNumbers = mutableListOf<String>()
         val operations = ArrayList<ContentProviderOperation>()
         var savedCount = 0
 
-        val effectiveLabel = groupLabel.trim().ifBlank { seriesName.trim().ifBlank { "WA_Group" } }
-        val groupRowId = getOrCreateContactGroupRowId(resolver, effectiveLabel)
-
-        contacts.forEachIndexed { _, pair ->
-            val cleanNum = pair.second.filter { ch -> ch.isDigit() || ch == '+' }.trim()
-            val key = normalizePhoneDigits(cleanNum)
-
-            if (key.length < 10) {
-                return@forEachIndexed
-            }
-
-            if (existingKeys.contains(key) || seenInBatch.contains(key)) {
-                duplicateNumbers.add(cleanNum)
-                return@forEachIndexed
-            }
-
-            seenInBatch.add(key)
-            val displayLabelName = formatLabeledContactName(groupLabel, seriesName, startFrom, savedCount)
+        contacts.forEachIndexed { index, pair ->
             val rawContactIndex = operations.size
+            val contactName = if (
+                pair.first.isBlank() ||
+                pair.first.startsWith("Contact") ||
+                pair.first.startsWith("Extracted")
+            ) {
+                "$customGroupPrefix ${index + 1}"
+            } else {
+                pair.first
+            }
 
             operations.add(
                 ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
@@ -214,7 +104,7 @@ object ContactHelper {
                         ContactsContract.Data.MIMETYPE,
                         ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
                     )
-                    .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, displayLabelName)
+                    .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, contactName)
                     .build()
             )
 
@@ -225,37 +115,13 @@ object ContactHelper {
                         ContactsContract.Data.MIMETYPE,
                         ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
                     )
-                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, cleanNum)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, pair.second)
                     .withValue(
-                        ContactsContract.Data.TYPE,
+                        ContactsContract.Data.DATA2,
                         ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
                     )
                     .build()
             )
-
-            operations.add(
-                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawContactIndex)
-                    .withValue(
-                        ContactsContract.Data.MIMETYPE,
-                        ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE
-                    )
-                    .withValue(ContactsContract.CommonDataKinds.Note.NOTE, "Group/Label: $effectiveLabel")
-                    .build()
-            )
-
-            if (groupRowId != null) {
-                operations.add(
-                    ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawContactIndex)
-                        .withValue(
-                            ContactsContract.Data.MIMETYPE,
-                            ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE
-                        )
-                        .withValue(ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID, groupRowId)
-                        .build()
-                )
-            }
 
             savedCount++
 
@@ -277,12 +143,7 @@ object ContactHelper {
             }
         }
 
-        return BulkSaveOutcome(
-            newlySavedCount = savedCount,
-            duplicateSkippedCount = duplicateNumbers.size,
-            duplicateNumbers = duplicateNumbers,
-            appliedLabel = effectiveLabel
-        )
+        return savedCount
     }
 
     fun importContactsFromUri(context: Context, uri: Uri): List<Pair<String, String>> {
@@ -322,7 +183,7 @@ object ContactHelper {
         } catch (e: Exception) {
             e.printStackTrace()
         }
-        return imported.distinctBy { normalizePhoneDigits(it.second) }
+        return imported.distinctBy { it.second }
     }
 
     private fun cleanBaseName(rawName: String): String {
@@ -353,6 +214,14 @@ object ContactHelper {
                 .append(lineBreak)
         }
         return writeFileToDownloads(context, outFileName, "text/csv", sb.toString().toByteArray(Charsets.UTF_8)) ?: ""
+    }
+
+    fun saveCSVToDownloads(
+        context: Context,
+        baseName: String,
+        contacts: List<Pair<String, String>>
+    ): String {
+        return saveExcelCSVToDownloads(context, baseName, contacts)
     }
 
     fun saveVCFToDownloads(
@@ -402,4 +271,201 @@ object ContactHelper {
         }
         return null
     }
+}
+
+data class BulkSaveOutcome(
+    val newlySavedCount: Int,
+    val duplicateSkippedCount: Int,
+    val duplicateNumbers: List<String>,
+    val appliedLabel: String
+)
+
+fun ContactHelper.normalizePhoneDigits(rawNumber: String): String {
+    val digitsOnly = rawNumber.filter { ch -> ch.isDigit() }
+    return if (digitsOnly.length > 10) digitsOnly.takeLast(10) else digitsOnly
+}
+
+fun ContactHelper.formatSeriesName(seriesName: String, startFrom: Int, index: Int): String {
+    val prefix = seriesName.trim().ifBlank { "contact" }
+    val safeStart = if (startFrom < 1) 1 else startFrom
+    return "$prefix ${safeStart + index}"
+}
+
+fun ContactHelper.formatLabeledContactName(
+    groupLabel: String,
+    seriesName: String,
+    startFrom: Int,
+    index: Int
+): String {
+    val serialLabel = formatSeriesName(seriesName, startFrom, index)
+    val cleanLabel = groupLabel.trim()
+    return if (cleanLabel.isNotEmpty()) "$cleanLabel - $serialLabel" else serialLabel
+}
+
+fun ContactHelper.getExistingPhoneNumberKeys(context: Context): Set<String> {
+    val existingKeys = mutableSetOf<String>()
+    val resolver: ContentResolver = context.contentResolver
+    val cursor = resolver.query(
+        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+        arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+        null,
+        null,
+        null
+    )
+    cursor?.use {
+        val numIdx = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+        while (it.moveToNext()) {
+            val raw = if (numIdx != -1) it.getString(numIdx) ?: "" else ""
+            val key = normalizePhoneDigits(raw)
+            if (key.length >= 10) {
+                existingKeys.add(key)
+            }
+        }
+    }
+    return existingKeys
+}
+
+private fun ensureContactGroup(resolver: ContentResolver, groupTitle: String): Long? {
+    val cleanTitle = groupTitle.trim()
+    if (cleanTitle.isEmpty()) return null
+    return try {
+        resolver.query(
+            ContactsContract.Groups.CONTENT_URI,
+            arrayOf(ContactsContract.Groups._ID),
+            "${ContactsContract.Groups.TITLE} = ? AND ${ContactsContract.Groups.DELETED} != 1",
+            arrayOf(cleanTitle),
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idIdx = cursor.getColumnIndex(ContactsContract.Groups._ID)
+                if (idIdx != -1) return@use cursor.getLong(idIdx)
+            }
+            null
+        } ?: run {
+            val values = ContentValues().apply {
+                put(ContactsContract.Groups.TITLE, cleanTitle)
+                put(ContactsContract.Groups.GROUP_VISIBLE, 1)
+            }
+            resolver.insert(ContactsContract.Groups.CONTENT_URI, values)?.lastPathSegment?.toLongOrNull()
+        }
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
+    }
+}
+
+fun ContactHelper.bulkSaveUniqueToPhone(
+    context: Context,
+    contacts: List<Pair<String, String>>,
+    seriesName: String = "contact",
+    startFrom: Int = 1,
+    groupLabel: String = ""
+): BulkSaveOutcome {
+    val resolver: ContentResolver = context.contentResolver
+    val existingKeys = getExistingPhoneNumberKeys(context)
+    val seenInBatch = mutableSetOf<String>()
+    val duplicateNumbers = mutableListOf<String>()
+    val operations = ArrayList<ContentProviderOperation>()
+    var savedCount = 0
+
+    val effectiveLabel = groupLabel.trim().ifBlank { seriesName.trim().ifBlank { "WA_Group" } }
+    val groupRowId = ensureContactGroup(resolver, effectiveLabel)
+
+    contacts.forEachIndexed { _, pair ->
+        val cleanNum = pair.second.filter { ch -> ch.isDigit() || ch == '+' }.trim()
+        val key = normalizePhoneDigits(cleanNum)
+        if (key.length < 10) return@forEachIndexed
+
+        if (existingKeys.contains(key) || seenInBatch.contains(key)) {
+            duplicateNumbers.add(cleanNum)
+            return@forEachIndexed
+        }
+
+        seenInBatch.add(key)
+        val displayLabelName = formatLabeledContactName(groupLabel, seriesName, startFrom, savedCount)
+        val rawContactIndex = operations.size
+
+        operations.add(
+            ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                .build()
+        )
+
+        operations.add(
+            ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawContactIndex)
+                .withValue(
+                    ContactsContract.Data.MIMETYPE,
+                    ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
+                )
+                .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, displayLabelName)
+                .build()
+        )
+
+        operations.add(
+            ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawContactIndex)
+                .withValue(
+                    ContactsContract.Data.MIMETYPE,
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
+                )
+                .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, cleanNum)
+                .withValue(
+                    ContactsContract.Data.TYPE,
+                    ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
+                )
+                .build()
+        )
+
+        operations.add(
+            ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawContactIndex)
+                .withValue(
+                    ContactsContract.Data.MIMETYPE,
+                    ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE
+                )
+                .withValue(ContactsContract.CommonDataKinds.Note.NOTE, "Group/Label: $effectiveLabel")
+                .build()
+        )
+
+        if (groupRowId != null) {
+            operations.add(
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, rawContactIndex)
+                    .withValue(
+                        ContactsContract.Data.MIMETYPE,
+                        ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE
+                    )
+                    .withValue(ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID, groupRowId)
+                    .build()
+            )
+        }
+
+        savedCount++
+
+        if (operations.size >= 300) {
+            try {
+                resolver.applyBatch(ContactsContract.AUTHORITY, operations)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            operations.clear()
+        }
+    }
+
+    if (operations.isNotEmpty()) {
+        try {
+            resolver.applyBatch(ContactsContract.AUTHORITY, operations)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    return BulkSaveOutcome(
+        newlySavedCount = savedCount,
+        duplicateSkippedCount = duplicateNumbers.size,
+        duplicateNumbers = duplicateNumbers,
+        appliedLabel = effectiveLabel
+    )
 }
