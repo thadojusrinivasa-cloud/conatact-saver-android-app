@@ -216,7 +216,7 @@ fun HomeDashboard(context: Context, onNavigate: (AppRoute) -> Unit) {
             DashboardTile(
                 modifier = Modifier.weight(1f),
                 title = "Group Extractor",
-                subtitle = "Save numbers from any group to Excel/CSV/VCF.",
+                subtitle = "Label/Group tag, Series, Duplicates & Export.",
                 icon = Icons.Default.CloudDownload,
                 iconBg = Color(0xFFE3F2FD),
                 iconTint = Color(0xFF1565C0),
@@ -225,7 +225,7 @@ fun HomeDashboard(context: Context, onNavigate: (AppRoute) -> Unit) {
             DashboardTile(
                 modifier = Modifier.weight(1f),
                 title = "Add Members",
-                subtitle = "Pick from CSV, VCF or Phone to bulk add/invite.",
+                subtitle = "CSV / VCF / Phone multi-select & group tag.",
                 icon = Icons.Default.GroupAdd,
                 iconBg = Color(0xFFF3E5F5),
                 iconTint = Color(0xFF6A1B9A),
@@ -248,7 +248,7 @@ fun HomeDashboard(context: Context, onNavigate: (AppRoute) -> Unit) {
             DashboardTile(
                 modifier = Modifier.weight(1f),
                 title = "Contacts",
-                subtitle = "Import, search, multi-select & export contacts.",
+                subtitle = "Import Phone / Excel / VCF & manage.",
                 icon = Icons.Default.Contacts,
                 iconBg = Color(0xFFE8F5E9),
                 iconTint = Color(0xFF2E7D32),
@@ -294,6 +294,864 @@ fun DashboardTile(
                 Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A1A1A))
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(text = subtitle, fontSize = 11.sp, color = Color.Gray, maxLines = 2)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GroupExtractorScreen(context: Context, refreshTrigger: State<Int>, onBack: () -> Unit) {
+    val prefs = context.getSharedPreferences("ChatspromoPrefs", Context.MODE_PRIVATE)
+    var extractedNumbers by remember { mutableStateOf(listOf<String>()) }
+    var groupLabelName by remember { mutableStateOf("WA_Group_1") }
+    var seriesName by remember { mutableStateOf("contact") }
+    var startFromText by remember { mutableStateOf("1") }
+    val selectedNumbers = remember { mutableStateListOf<String>() }
+    val existingKeys = remember { mutableStateListOf<String>() }
+    var showExportDestinationDialog by remember { mutableStateOf(false) }
+    var lastStatusMessage by remember { mutableStateOf("") }
+
+    fun reloadData() {
+        val set = prefs.getStringSet("extracted_contacts", emptySet()) ?: emptySet()
+        val ordered = set.toList()
+        extractedNumbers = ordered
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            existingKeys.clear()
+            existingKeys.addAll(ContactHelper.getExistingPhoneNumberKeys(context))
+        }
+    }
+
+    val readContactsPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            existingKeys.clear()
+            existingKeys.addAll(ContactHelper.getExistingPhoneNumberKeys(context))
+            Toast.makeText(context, "Phone duplicate check enabled!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val writeContactsPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        if (perms[Manifest.permission.WRITE_CONTACTS] == true) {
+            val startNum = startFromText.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            val targets = extractedNumbers.filter { selectedNumbers.contains(it) }.map { Pair(seriesName, it) }
+            val outcome = ContactHelper.bulkSaveUniqueToPhone(context, targets, seriesName, startNum, groupLabelName)
+            existingKeys.clear()
+            existingKeys.addAll(ContactHelper.getExistingPhoneNumberKeys(context))
+            lastStatusMessage = "Saved ${outcome.newlySavedCount} under '${outcome.appliedLabel}' | ${outcome.duplicateSkippedCount} duplicates skipped"
+            Toast.makeText(context, lastStatusMessage, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    LaunchedEffect(refreshTrigger.value) {
+        reloadData()
+        if (selectedNumbers.isEmpty() && extractedNumbers.isNotEmpty()) {
+            selectedNumbers.addAll(extractedNumbers)
+        }
+    }
+
+    val startFromInt = startFromText.toIntOrNull()?.coerceAtLeast(1) ?: 1
+    var activeSerialCounter = startFromInt
+
+    if (showExportDestinationDialog) {
+        val chosenPairs = extractedNumbers
+            .filter { selectedNumbers.contains(it) }
+            .mapIndexed { idx, num ->
+                val fullTitle = ContactHelper.formatLabeledContactName(groupLabelName, seriesName, startFromInt, idx)
+                Pair(fullTitle, num)
+            }
+
+        AlertDialog(
+            onDismissRequest = { showExportDestinationDialog = false },
+            title = { Text("Where & How to Save?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${chosenPairs.size} selected | Label: '${groupLabelName.ifBlank { seriesName }}' | Start: $startFromInt",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Button(
+                        onClick = {
+                            val fileBase = groupLabelName.ifBlank { seriesName }
+                            val path = ContactHelper.saveExcelCSVToDownloads(context, fileBase, chosenPairs)
+                            showExportDestinationDialog = false
+                            if (path.isNotEmpty()) {
+                                lastStatusMessage = "CSV saved to Phone Downloads: $path"
+                                Toast.makeText(context, lastStatusMessage, Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                    ) {
+                        Text("Save CSV to Phone Downloads")
+                    }
+                    Button(
+                        onClick = {
+                            val fileBase = groupLabelName.ifBlank { seriesName }
+                            val path = ContactHelper.saveVCFToDownloads(context, fileBase, chosenPairs)
+                            showExportDestinationDialog = false
+                            if (path.isNotEmpty()) {
+                                lastStatusMessage = "VCF saved to Phone Downloads: $path"
+                                Toast.makeText(context, lastStatusMessage, Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0))
+                    ) {
+                        Text("Save VCF to Phone Downloads")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExportDestinationDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Group Extractor") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1565C0), titleContentColor = Color.White, navigationIconContentColor = Color.White)
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A6A5E))
+                ) {
+                    Text("1. Service", fontSize = 12.sp)
+                }
+                Button(
+                    onClick = {
+                        val launch = context.packageManager.getLaunchIntentForPackage("com.whatsapp")
+                        if (launch != null) context.startActivity(launch)
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF128C7E))
+                ) {
+                    Text("2. WhatsApp", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = { readContactsPermission.launch(Manifest.permission.READ_CONTACTS) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Check Dups", fontSize = 11.sp)
+                }
+            }
+
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = groupLabelName,
+                        onValueChange = { groupLabelName = it },
+                        label = { Text("Contact Label / Group Name") },
+                        placeholder = { Text("e.g. DhiVoice_Team") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = seriesName,
+                            onValueChange = { seriesName = it },
+                            label = { Text("Series Name") },
+                            modifier = Modifier.weight(2f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = startFromText,
+                            onValueChange = { startFromText = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Start From") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = extractedNumbers.isNotEmpty() && selectedNumbers.size == extractedNumbers.size,
+                        onCheckedChange = { checked ->
+                            selectedNumbers.clear()
+                            if (checked) selectedNumbers.addAll(extractedNumbers)
+                        }
+                    )
+                    Text("${selectedNumbers.size} of ${extractedNumbers.size} selected", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+                TextButton(onClick = {
+                    val uniqueOnly = extractedNumbers.filter { !existingKeys.contains(ContactHelper.normalizePhoneDigits(it)) }
+                    selectedNumbers.clear()
+                    selectedNumbers.addAll(uniqueOnly)
+                    Toast.makeText(context, "Selected ${uniqueOnly.size} non-duplicate numbers", Toast.LENGTH_SHORT).show()
+                }) {
+                    Text("Select New Only", fontSize = 12.sp, color = Color(0xFF2E7D32))
+                }
+            }
+
+            if (lastStatusMessage.isNotEmpty()) {
+                Text(lastStatusMessage, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
+            }
+
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(extractedNumbers) { num ->
+                    val isChecked = selectedNumbers.contains(num)
+                    val serialTitle = if (isChecked) {
+                        val offset = activeSerialCounter - startFromInt
+                        activeSerialCounter++
+                        ContactHelper.formatLabeledContactName(groupLabelName, seriesName, startFromInt, offset)
+                    } else {
+                        "${seriesName.trim().ifBlank { "contact" }} —"
+                    }
+                    val isDuplicateInPhone = existingKeys.contains(ContactHelper.normalizePhoneDigits(num))
+
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .clickable {
+                                if (isChecked) selectedNumbers.remove(num)
+                                else selectedNumbers.add(num)
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isDuplicateInPhone) Color(0xFFFFF8E1) else Color.White
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(num, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A1A1A))
+                                if (isDuplicateInPhone) {
+                                    Text("Already saved in Phone Contacts!", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD84315))
+                                }
+                            }
+                            Text(
+                                text = serialTitle,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF0A6A5E),
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { c ->
+                                    if (c) selectedNumbers.add(num)
+                                    else selectedNumbers.remove(num)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(14.dp),
+                elevation = CardDefaults.cardElevation(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (selectedNumbers.isEmpty()) {
+                                Toast.makeText(context, "Select contacts first!", Toast.LENGTH_SHORT).show()
+                            } else {
+                                showExportDestinationDialog = true
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                    ) {
+                        Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("CSV / VCF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Button(
+                        onClick = {
+                            if (selectedNumbers.isEmpty()) {
+                                Toast.makeText(context, "Select contacts first!", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                                val targets = extractedNumbers.filter { selectedNumbers.contains(it) }.map { Pair(seriesName, it) }
+                                val outcome = ContactHelper.bulkSaveUniqueToPhone(context, targets, seriesName, startFromInt, groupLabelName)
+                                existingKeys.clear()
+                                existingKeys.addAll(ContactHelper.getExistingPhoneNumberKeys(context))
+                                lastStatusMessage = "Saved ${outcome.newlySavedCount} under '${outcome.appliedLabel}' | ${outcome.duplicateSkippedCount} duplicates skipped"
+                                Toast.makeText(context, lastStatusMessage, Toast.LENGTH_LONG).show()
+                            } else {
+                                writeContactsPermission.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))
+                            }
+                        },
+                        modifier = Modifier.weight(1.2f).height(46.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A6A5E))
+                    ) {
+                        Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Save Contacts", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddMembersScreen(context: Context, onBack: () -> Unit) {
+    var groupInviteLink by remember { mutableStateOf("") }
+    var groupLabel by remember { mutableStateOf("WA_Group_Members") }
+    var seriesName by remember { mutableStateOf("contact") }
+    var startFromText by remember { mutableStateOf("1") }
+    var inviteMessage by remember { mutableStateOf("Hi {name}! You are invited to join our WhatsApp group:") }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val loadedCandidatePool = remember { mutableStateListOf<Pair<String, String>>() }
+    val selectedMembers = remember { mutableStateListOf<Pair<String, String>>() }
+    val existingPhoneKeys = remember { mutableStateListOf<String>() }
+
+    fun refreshExistingKeys() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            existingPhoneKeys.clear()
+            existingPhoneKeys.addAll(ContactHelper.getExistingPhoneNumberKeys(context))
+        }
+    }
+
+    val phoneContactsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            refreshExistingKeys()
+            val phoneList = ContactHelper.readPhoneContacts(context)
+            loadedCandidatePool.clear()
+            loadedCandidatePool.addAll(phoneList)
+            selectedMembers.clear()
+            selectedMembers.addAll(phoneList)
+            Toast.makeText(context, "Loaded ${phoneList.size} contacts from Phonebook", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Read contacts permission required", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val fileImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { fileUri: Uri? ->
+        if (fileUri != null) {
+            refreshExistingKeys()
+            val importedList = ContactHelper.importContactsFromUri(context, fileUri)
+            if (importedList.isNotEmpty()) {
+                loadedCandidatePool.clear()
+                loadedCandidatePool.addAll(importedList)
+                selectedMembers.clear()
+                selectedMembers.addAll(importedList)
+                Toast.makeText(context, "Imported ${importedList.size} contacts from CSV/VCF!", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(context, "No valid contacts found in file", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val writePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        if (perms[Manifest.permission.WRITE_CONTACTS] == true && selectedMembers.isNotEmpty()) {
+            val startNum = startFromText.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            val outcome = ContactHelper.bulkSaveUniqueToPhone(context, selectedMembers, seriesName, startNum, groupLabel)
+            refreshExistingKeys()
+            Toast.makeText(
+                context,
+                "Saved ${outcome.newlySavedCount} under '${outcome.appliedLabel}' | ${outcome.duplicateSkippedCount} duplicates skipped",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        refreshExistingKeys()
+    }
+
+    val filteredPool = loadedCandidatePool.filter {
+        it.first.contains(searchQuery, ignoreCase = true) || it.second.contains(searchQuery)
+    }
+    val startFromInt = startFromText.toIntOrNull()?.coerceAtLeast(1) ?: 1
+    var serialIdx = startFromInt
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Add Members (CSV / VCF / Phone)") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF6A1B9A), titleContentColor = Color.White, navigationIconContentColor = Color.White)
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { phoneContactsLauncher.launch(Manifest.permission.READ_CONTACTS) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B))
+                ) {
+                    Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Phonebook", fontSize = 11.sp)
+                }
+                Button(
+                    onClick = { fileImportLauncher.launch("*/*") },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0))
+                ) {
+                    Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("CSV / VCF", fontSize = 11.sp)
+                }
+            }
+
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = groupLabel,
+                        onValueChange = { groupLabel = it },
+                        label = { Text("Contact Label / Group Name") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = seriesName,
+                            onValueChange = { seriesName = it },
+                            label = { Text("Series Name") },
+                            modifier = Modifier.weight(2f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = startFromText,
+                            onValueChange = { startFromText = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Start From") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = groupInviteLink,
+                onValueChange = { groupInviteLink = it },
+                label = { Text("WhatsApp Group Invite Link (Optional)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (selectedMembers.isEmpty()) {
+                            Toast.makeText(context, "Select contacts first!", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                            val outcome = ContactHelper.bulkSaveUniqueToPhone(context, selectedMembers, seriesName, startFromInt, groupLabel)
+                            refreshExistingKeys()
+                            Toast.makeText(
+                                context,
+                                "Saved ${outcome.newlySavedCount} under '${outcome.appliedLabel}' | ${outcome.duplicateSkippedCount} duplicates skipped. Opening WhatsApp...",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            val launchIntent = context.packageManager.getLaunchIntentForPackage("com.whatsapp")
+                            if (launchIntent != null) context.startActivity(launchIntent)
+                        } else {
+                            writePermissionLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))
+                        }
+                    },
+                    modifier = Modifier.weight(1.15f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                ) {
+                    Text("Save & Add Group", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = {
+                        if (selectedMembers.isEmpty()) {
+                            Toast.makeText(context, "Select contacts first!", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        val firstMember = selectedMembers.first()
+                        val parsed = ContactHelper.parseSpintaxAndPlaceholders(inviteMessage, firstMember.first)
+                        val fullText = if (groupInviteLink.isBlank()) parsed else "$parsed\n$groupInviteLink"
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            data = Uri.parse("https://api.whatsapp.com/send?phone=${firstMember.second}&text=${Uri.encode(fullText)}")
+                        }
+                        context.startActivity(intent)
+                    },
+                    modifier = Modifier.weight(0.85f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A1B9A))
+                ) {
+                    Text("Send Invite", fontSize = 11.sp)
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Search name or number...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = filteredPool.isNotEmpty() && selectedMembers.containsAll(filteredPool),
+                        onCheckedChange = { checked ->
+                            if (checked) {
+                                filteredPool.forEach { if (!selectedMembers.contains(it)) selectedMembers.add(it) }
+                            } else {
+                                selectedMembers.removeAll(filteredPool.toSet())
+                            }
+                        }
+                    )
+                    Text("${selectedMembers.size} of ${filteredPool.size} selected", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { selectedMembers.clear() }) {
+                    Text("Clear Selection", fontSize = 12.sp, color = Color.Red)
+                }
+            }
+
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(filteredPool) { contact ->
+                    val isChecked = selectedMembers.contains(contact)
+                    val isDuplicate = existingPhoneKeys.contains(ContactHelper.normalizePhoneDigits(contact.second))
+                    val displaySerial = if (isChecked) {
+                        val offset = serialIdx - startFromInt
+                        serialIdx++
+                        ContactHelper.formatLabeledContactName(groupLabel, seriesName, startFromInt, offset)
+                    } else {
+                        contact.first
+                    }
+
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .clickable {
+                                if (isChecked) selectedMembers.remove(contact)
+                                else selectedMembers.add(contact)
+                            },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isDuplicate) Color(0xFFFFF8E1) else Color.White
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(contact.second, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                if (isDuplicate) {
+                                    Text("Duplicate in Phonebook", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD84315))
+                                } else {
+                                    Text(contact.first, fontSize = 11.sp, color = Color.Gray)
+                                }
+                            }
+                            Text(
+                                text = displaySerial,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF6A1B9A),
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { c ->
+                                    if (c) selectedMembers.add(contact)
+                                    else selectedMembers.remove(contact)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ContactsScreen(context: Context, onBack: () -> Unit) {
+    val contacts = remember { mutableStateListOf<Pair<String, String>>() }
+    val selectedList = remember { mutableStateListOf<Pair<String, String>>() }
+    val existingKeys = remember { mutableStateListOf<String>() }
+    var search by remember { mutableStateOf("") }
+    var groupLabel by remember { mutableStateOf("WA_Export") }
+    var seriesName by remember { mutableStateOf("contact") }
+    var startFromText by remember { mutableStateOf("1") }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var lastStatus by remember { mutableStateOf("") }
+
+    fun loadAll() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            existingKeys.clear()
+            existingKeys.addAll(ContactHelper.getExistingPhoneNumberKeys(context))
+            val list = ContactHelper.readPhoneContacts(context)
+            contacts.clear()
+            contacts.addAll(list)
+            selectedList.clear()
+            selectedList.addAll(list)
+        }
+    }
+
+    val readLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { g ->
+        if (g) loadAll()
+    }
+
+    val importFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            val imported = ContactHelper.importContactsFromUri(context, uri)
+            if (imported.isNotEmpty()) {
+                contacts.clear()
+                contacts.addAll(imported)
+                selectedList.clear()
+                selectedList.addAll(imported)
+                val dupCount = ContactHelper.findDuplicateKeys(context, imported).size
+                lastStatus = "Imported ${imported.size} contacts | $dupCount already exist in phone"
+                Toast.makeText(context, lastStatus, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        loadAll()
+    }
+
+    val filtered = contacts.filter {
+        it.first.contains(search, ignoreCase = true) || it.second.contains(search)
+    }
+    val startFromInt = startFromText.toIntOrNull()?.coerceAtLeast(1) ?: 1
+
+    if (showExportDialog) {
+        val chosenPairs = selectedList.mapIndexed { idx, item ->
+            val title = ContactHelper.formatLabeledContactName(groupLabel, seriesName, startFromInt, idx)
+            Pair(title, item.second)
+        }
+        AlertDialog(
+            onDismissRequest = { showExportDialog = false },
+            title = { Text("Save Selected Contacts") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${chosenPairs.size} contacts selected. Choose format & save location:")
+                    Button(
+                        onClick = {
+                            val base = groupLabel.ifBlank { seriesName }
+                            val path = ContactHelper.saveExcelCSVToDownloads(context, base, chosenPairs)
+                            showExportDialog = false
+                            if (path.isNotEmpty()) {
+                                lastStatus = "CSV saved to Downloads: $path"
+                                Toast.makeText(context, lastStatus, Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Save as CSV (Downloads)") }
+
+                    Button(
+                        onClick = {
+                            val base = groupLabel.ifBlank { seriesName }
+                            val path = ContactHelper.saveVCFToDownloads(context, base, chosenPairs)
+                            showExportDialog = false
+                            if (path.isNotEmpty()) {
+                                lastStatus = "VCF saved to Downloads: $path"
+                                Toast.makeText(context, lastStatus, Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Save as VCF (Downloads)") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showExportDialog = false }) { Text("Close") } }
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Contacts (${contacts.size})") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF2E7D32), titleContentColor = Color.White, navigationIconContentColor = Color.White)
+            )
+        }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { readLauncher.launch(Manifest.permission.READ_CONTACTS) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                ) { Text("Phone", fontSize = 11.sp) }
+
+                Button(
+                    onClick = { importFileLauncher.launch("*/*") },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0))
+                ) { Text("CSV / VCF", fontSize = 11.sp) }
+            }
+
+            OutlinedTextField(
+                value = groupLabel,
+                onValueChange = { groupLabel = it },
+                label = { Text("Contact Label / Group Name") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = seriesName,
+                    onValueChange = { seriesName = it },
+                    label = { Text("Series Name") },
+                    modifier = Modifier.weight(2f),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = startFromText,
+                    onValueChange = { startFromText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Start From") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+            }
+
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                label = { Text("Search name or number...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = filtered.isNotEmpty() && selectedList.containsAll(filtered),
+                        onCheckedChange = { checked ->
+                            if (checked) {
+                                filtered.forEach { if (!selectedList.contains(it)) selectedList.add(it) }
+                            } else {
+                                selectedList.removeAll(filtered.toSet())
+                            }
+                        }
+                    )
+                    Text("${selectedList.size} of ${filtered.size} selected", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+
+                Button(
+                    onClick = {
+                        if (selectedList.isEmpty()) Toast.makeText(context, "Select contacts first!", Toast.LENGTH_SHORT).show()
+                        else showExportDialog = true
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A6A5E))
+                ) {
+                    Text("Save Format", fontSize = 12.sp)
+                }
+            }
+
+            if (lastStatus.isNotEmpty()) {
+                Text(lastStatus, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+            }
+
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(filtered) { c ->
+                    val isChecked = selectedList.contains(c)
+                    val isDup = existingKeys.contains(ContactHelper.normalizePhoneDigits(c.second))
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .clickable {
+                                if (isChecked) selectedList.remove(c)
+                                else selectedList.add(c)
+                            },
+                        colors = CardDefaults.cardColors(containerColor = if (isDup) Color(0xFFFFF8E1) else Color.White)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(c.first, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(c.second, color = Color.Gray, fontSize = 12.sp)
+                                if (isDup) {
+                                    Text("Duplicate number in phone", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD84315))
+                                }
+                            }
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { checked ->
+                                    if (checked) selectedList.add(c)
+                                    else selectedList.remove(c)
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -407,345 +1265,10 @@ fun CampaignsScreen(campaigns: MutableList<CampaignItem>, onBack: () -> Unit, on
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GroupExtractorScreen(context: Context, refreshTrigger: State<Int>, onBack: () -> Unit) {
-    val prefs = context.getSharedPreferences("ChatspromoPrefs", Context.MODE_PRIVATE)
-    var extractedNumbers by remember { mutableStateOf(listOf<String>()) }
-    var customGroupName by remember { mutableStateOf("WA_Group_Extracted") }
-    var showSaveModal by remember { mutableStateOf(false) }
-
-    fun reload() {
-        val set = prefs.getStringSet("extracted_contacts", emptySet()) ?: emptySet()
-        extractedNumbers = set.toList()
-    }
-
-    LaunchedEffect(refreshTrigger.value) { reload() }
-
-    val writeContactsLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        if (perms[Manifest.permission.WRITE_CONTACTS] == true && extractedNumbers.isNotEmpty()) {
-            val pairs = extractedNumbers.map { Pair("Extracted", it) }
-            val saved = ContactHelper.bulkSaveToPhone(context, pairs, customGroupName)
-            Toast.makeText(context, "$saved numbers saved to Phone Contacts!", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    if (showSaveModal) {
-        AlertDialog(
-            onDismissRequest = { showSaveModal = false },
-            title = { Text("Save Extracted Numbers") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            val pairs = extractedNumbers.mapIndexed { idx, num -> Pair("${customGroupName}_${idx + 1}", num) }
-                            val path: String = ContactHelper.saveExcelCSVToDownloads(context, customGroupName, pairs)
-                            showSaveModal = false
-                            if (path.isNotEmpty()) Toast.makeText(context, "Saved Excel CSV: $path", Toast.LENGTH_LONG).show()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Save Excel CSV (.CSV)") }
-
-                    Button(
-                        onClick = {
-                            val pairs = extractedNumbers.mapIndexed { idx, num -> Pair("${customGroupName}_${idx + 1}", num) }
-                            val path: String = ContactHelper.saveVCFToDownloads(context, customGroupName, pairs)
-                            showSaveModal = false
-                            if (path.isNotEmpty()) Toast.makeText(context, "Saved vCard: $path", Toast.LENGTH_LONG).show()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Save vCard (.VCF)") }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showSaveModal = false }) { Text("Cancel") } }
-        )
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Group Extractor") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1565C0), titleContentColor = Color.White, navigationIconContentColor = Color.White)
-            )
-        }
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Captured Numbers: ${extractedNumbers.size}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("Open WhatsApp group and scroll participant list to capture.", fontSize = 12.sp, color = Color.Gray)
-                }
-            }
-            OutlinedTextField(value = customGroupName, onValueChange = { customGroupName = it }, label = { Text("Custom Group Name / Prefix") }, modifier = Modifier.fillMaxWidth())
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { showSaveModal = true }, modifier = Modifier.weight(1f)) { Text("Export File") }
-                Button(
-                    onClick = {
-                        val pairs = extractedNumbers.map { Pair("Extracted", it) }
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
-                            ContactHelper.bulkSaveToPhone(context, pairs, customGroupName)
-                            Toast.makeText(context, "Saved to Phone Contacts!", Toast.LENGTH_SHORT).show()
-                        } else {
-                            writeContactsLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Bulk Add Phone") }
-            }
-
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(extractedNumbers) { num ->
-                    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                        Text(num, modifier = Modifier.padding(10.dp), fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AddMembersScreen(context: Context, onBack: () -> Unit) {
-    var groupInviteLink by remember { mutableStateOf("") }
-    var groupCustomTag by remember { mutableStateOf("MyWhatsAppGroup") }
-    var inviteMessage by remember { mutableStateOf("Hi {name}! You are invited to join our WhatsApp group:") }
-    var searchQuery by remember { mutableStateOf("") }
-
-    val loadedCandidatePool = remember { mutableStateListOf<Pair<String, String>>() }
-    val selectedMembers = remember { mutableStateListOf<Pair<String, String>>() }
-
-    val phoneContactsLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            val phoneList = ContactHelper.readPhoneContacts(context)
-            loadedCandidatePool.clear()
-            loadedCandidatePool.addAll(phoneList)
-            selectedMembers.clear()
-            selectedMembers.addAll(phoneList)
-            Toast.makeText(context, "Loaded ${phoneList.size} contacts from Phonebook", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, "Read contacts permission required", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val fileImportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { fileUri: Uri? ->
-        if (fileUri != null) {
-            val importedList = ContactHelper.importContactsFromUri(context, fileUri)
-            if (importedList.isNotEmpty()) {
-                loadedCandidatePool.clear()
-                loadedCandidatePool.addAll(importedList)
-                selectedMembers.clear()
-                selectedMembers.addAll(importedList)
-                Toast.makeText(context, "Imported ${importedList.size} contacts from selected file!", Toast.LENGTH_LONG).show()
-            } else {
-                Toast.makeText(context, "No contacts could be read from this file", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    val writePermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { perms ->
-        val canWrite = perms[Manifest.permission.WRITE_CONTACTS] == true
-        if (canWrite && selectedMembers.isNotEmpty()) {
-            val savedCount = ContactHelper.bulkSaveToPhone(context, selectedMembers, groupCustomTag)
-            Toast.makeText(context, "$savedCount contacts saved to Phone Contacts with prefix '$groupCustomTag'!", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    val filteredPool = loadedCandidatePool.filter {
-        it.first.contains(searchQuery, ignoreCase = true) || it.second.contains(searchQuery)
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Bulk Add Members to Group") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF6A1B9A), titleContentColor = Color.White, navigationIconContentColor = Color.White)
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Step 1: Choose Contact Source", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { phoneContactsLauncher.launch(Manifest.permission.READ_CONTACTS) },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B))
-                        ) {
-                            Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Phonebook", fontSize = 11.sp)
-                        }
-                        Button(
-                            onClick = { fileImportLauncher.launch("*/*") },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0))
-                        ) {
-                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Import CSV / VCF", fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
-
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Step 2: WhatsApp Group Options", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = groupCustomTag,
-                        onValueChange = { groupCustomTag = it },
-                        label = { Text("Group Tag / Prefix for Contacts") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = groupInviteLink,
-                        onValueChange = { groupInviteLink = it },
-                        label = { Text("Group Link (Optional)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                }
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        if (selectedMembers.isEmpty()) {
-                            Toast.makeText(context, "Select contacts to add first!", Toast.LENGTH_SHORT).show()
-                            return@Button
-                        }
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
-                            val saved = ContactHelper.bulkSaveToPhone(context, selectedMembers, groupCustomTag)
-                            Toast.makeText(context, "$saved contacts synced to Phonebook! Opening WhatsApp...", Toast.LENGTH_LONG).show()
-                            val launchIntent = context.packageManager.getLaunchIntentForPackage("com.whatsapp")
-                            if (launchIntent != null) context.startActivity(launchIntent)
-                        } else {
-                            writePermissionLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))
-                        }
-                    },
-                    modifier = Modifier.weight(1.1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
-                ) {
-                    Text("Add to WhatsApp Group", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-
-                Button(
-                    onClick = {
-                        if (selectedMembers.isEmpty()) {
-                            Toast.makeText(context, "Select contacts first!", Toast.LENGTH_SHORT).show()
-                            return@Button
-                        }
-                        val firstMember = selectedMembers.first()
-                        val parsed = ContactHelper.parseSpintaxAndPlaceholders(inviteMessage, firstMember.first)
-                        val fullText = if (groupInviteLink.isBlank()) parsed else "$parsed\n$groupInviteLink"
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            data = Uri.parse("https://api.whatsapp.com/send?phone=${firstMember.second}&text=${Uri.encode(fullText)}")
-                        }
-                        context.startActivity(intent)
-                    },
-                    modifier = Modifier.weight(0.9f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6A1B9A))
-                ) {
-                    Text("Send Invite", fontSize = 11.sp)
-                }
-            }
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("Search by Name or Number") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = filteredPool.isNotEmpty() && selectedMembers.containsAll(filteredPool),
-                        onCheckedChange = { checked ->
-                            if (checked) {
-                                filteredPool.forEach { if (!selectedMembers.contains(it)) selectedMembers.add(it) }
-                            } else {
-                                selectedMembers.removeAll(filteredPool.toSet())
-                            }
-                        }
-                    )
-                    Text("Select All (${selectedMembers.size}/${filteredPool.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
-                TextButton(onClick = { selectedMembers.clear() }) {
-                    Text("Deselect All", fontSize = 12.sp, color = Color.Red)
-                }
-            }
-
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(filteredPool) { contact ->
-                    val isChecked = selectedMembers.contains(contact)
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .clickable {
-                                if (isChecked) selectedMembers.remove(contact)
-                                else selectedMembers.add(contact)
-                            },
-                        colors = CardDefaults.cardColors(containerColor = Color.White)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = isChecked,
-                                onCheckedChange = { c ->
-                                    if (c) selectedMembers.add(contact)
-                                    else selectedMembers.remove(contact)
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(contact.first, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text(contact.second, fontSize = 12.sp, color = Color.Gray)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 fun TemplatesScreen(context: Context, onBack: () -> Unit) {
     val prefs = context.getSharedPreferences("ChatspromoPrefs", Context.MODE_PRIVATE)
     var templateText by remember { mutableStateOf("{Hi|Hello} {name}! Welcome to Dhi Voice.") }
-    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v13", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
+    var savedList by remember { mutableStateOf(prefs.getStringSet("templates_v17", setOf("Special Greeting :: {Hi|Hello} {name}! Welcome."))?.toList() ?: emptyList()) }
 
     Scaffold(
         topBar = {
@@ -762,7 +1285,7 @@ fun TemplatesScreen(context: Context, onBack: () -> Unit) {
                 onClick = {
                     if (templateText.isNotBlank()) {
                         val updated = (listOf("Tpl :: $templateText") + savedList).distinct()
-                        prefs.edit().putStringSet("templates_v13", updated.toSet()).apply()
+                        prefs.edit().putStringSet("templates_v17", updated.toSet()).apply()
                         savedList = updated
                         Toast.makeText(context, "Saved template!", Toast.LENGTH_SHORT).show()
                     }
@@ -774,89 +1297,6 @@ fun TemplatesScreen(context: Context, onBack: () -> Unit) {
                 items(savedList) { tpl ->
                     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Text(tpl, modifier = Modifier.padding(10.dp), fontSize = 13.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ContactsScreen(context: Context, onBack: () -> Unit) {
-    val contacts = remember { mutableStateListOf<Pair<String, String>>() }
-    var search by remember { mutableStateOf("") }
-    var lastSavedPath by remember { mutableStateOf("") }
-
-    val readLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { g ->
-        if (g) {
-            val list = ContactHelper.readPhoneContacts(context)
-            contacts.clear()
-            contacts.addAll(list)
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
-            contacts.clear()
-            contacts.addAll(ContactHelper.readPhoneContacts(context))
-        }
-    }
-
-    val filtered = contacts.filter { it.first.contains(search, ignoreCase = true) || it.second.contains(search) }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Contacts Hub") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF2E7D32), titleContentColor = Color.White, navigationIconContentColor = Color.White)
-            )
-        }
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search Contact") }, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { readLauncher.launch(Manifest.permission.READ_CONTACTS) }, modifier = Modifier.fillMaxWidth()) { Text("Reload Phone Contacts (${contacts.size})") }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        if (filtered.isNotEmpty()) {
-                            val p: String = ContactHelper.saveExcelCSVToDownloads(context, "Phone_Contacts", filtered)
-                            if (p.isNotEmpty()) {
-                                lastSavedPath = p
-                                Toast.makeText(context, "CSV Saved: $p", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Export CSV") }
-
-                OutlinedButton(
-                    onClick = {
-                        if (filtered.isNotEmpty()) {
-                            val p: String = ContactHelper.saveVCFToDownloads(context, "Phone_Contacts", filtered)
-                            if (p.isNotEmpty()) {
-                                lastSavedPath = p
-                                Toast.makeText(context, "VCF Saved: $p", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Export VCF") }
-            }
-
-            if (lastSavedPath.isNotEmpty()) {
-                Text("Saved: $lastSavedPath", fontSize = 11.sp, color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
-            }
-
-            LazyColumn {
-                items(filtered) { c ->
-                    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                        Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(c.first, fontWeight = FontWeight.Bold)
-                            Text(c.second, color = Color.Gray)
-                        }
                     }
                 }
             }
