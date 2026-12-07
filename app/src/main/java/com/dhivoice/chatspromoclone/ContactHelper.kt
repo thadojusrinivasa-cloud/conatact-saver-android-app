@@ -412,7 +412,7 @@ fun ContactHelper.bulkSaveUniqueToPhone(
                 )
                 .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, cleanNum)
                 .withValue(
-                    ContactsContract.Data.TYPE,
+                    ContactsContract.Data.DATA2,
                     ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
                 )
                 .build()
